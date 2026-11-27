@@ -1,14 +1,17 @@
 // src/policy/policies.cpp — YOU IMPLEMENT. Spec §5.2.
 
 #include "policy/policies.h"
-
+#include <string>
 #include <utility>
 
 AllowlistPolicy::AllowlistPolicy(const std::vector<std::string>& programs) {
     // TODO: copy the names into programs_ (an std::unordered_set).
     // Clue: sets use insert(x), not push_back(x). One-liner: in the member
     // initializer list,  programs_(programs.begin(), programs.end()).
-    (void)programs;
+    
+    for (size_t i=0; i<programs.size(); i++){//copies names into a set
+        programs_.insert(programs[i]);
+    }
 }
 
 Decision AllowlistPolicy::evaluate(const CommandRequest& req) {
@@ -18,8 +21,10 @@ Decision AllowlistPolicy::evaluate(const CommandRequest& req) {
     // project is C++17.)  Build results with Decision::allow(reason, name())
     // and Decision::deny(reason, name()). Any non-empty reason is fine;
     // naming the program ("'rm' is not on the allowlist") helps the user.
-    (void)req;
-    return Decision::deny("not implemented", name());
+    
+    if (programs_.find(req.program)!= programs_.end()){//checks the allowed list
+        return Decision::allow("'"+req.program+"' is on the allowed List", name());
+    }
 }
 
 ArgumentPatternPolicy::ArgumentPatternPolicy(std::vector<std::string> patterns)
