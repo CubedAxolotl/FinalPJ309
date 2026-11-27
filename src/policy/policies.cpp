@@ -23,8 +23,10 @@ Decision AllowlistPolicy::evaluate(const CommandRequest& req) {
     // naming the program ("'rm' is not on the allowlist") helps the user.
     
     if (programs_.find(req.program)!= programs_.end()){//checks the allowed list
-        return Decision::allow("'"+req.program+"' is on the allowed List", name());
+        return Decision::allow("'"+req.program+"' is on the allowlist", name());
     }
+
+    return Decision::deny("'"+ req.program+"'is not on the allowlist", name());// if not found deny
 }
 
 ArgumentPatternPolicy::ArgumentPatternPolicy(std::vector<std::string> patterns)
@@ -36,19 +38,32 @@ Decision ArgumentPatternPolicy::evaluate(const CommandRequest& req) {
     // nothing, NOT 0 or false. "if (line.find(p))" is true for almost
     // everything. Compare with npos.
     // Clue: skip empty patterns: every string "contains" the empty string.
-    (void)req;
-    return Decision::deny("not implemented", name());
+    std::string line = req.command_line(); //cmd
+
+    for (size_t i=0; i<patterns_.size();i++){//look for every pattern
+        const std::string& p = patterns_[i];
+
+        if (p.empty()){//skip if everything contaings ""
+            continue;
+        }
+
+        if (line.find(p)!= std::string::npos){//found
+            return Decision::deny("cmd contains forbidden pattern \""+p+"\"",name());
+        }
+    }
 }
 
 ConfirmPolicy::ConfirmPolicy(const std::vector<std::string>& programs) {
-    // TODO
-    (void)programs;
+for (size_t i=0; i<programs.size(); i++){//copies names into a set
+        programs_.insert(programs[i]);
+    }
 }
 
 Decision ConfirmPolicy::evaluate(const CommandRequest& req) {
     // TODO: Decision::ask(...) for listed programs, Decision::allow(...) otherwise.
-    (void)req;
-    return Decision::deny("not implemented", name());
+    if (programs_.find(req.program)!= programs_.end()){
+        return Decision::ask("'"+ req.program+"' needs your confirmation", name());
+    }
 }
 
 RateLimitPolicy::RateLimitPolicy(std::size_t max_commands, double window_seconds, const Clock& clock)
