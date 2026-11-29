@@ -375,4 +375,62 @@ TEST(heap_top_k_matches_sort_and_timing) {
     std::printf("    [timing] n=100000: top_k(k=10) %.3f ms, std::sort %.3f ms\n", heapMs, sortMs);
     CHECK_EQ(best[0], copy[0]);
 }
+
+// everything fits then keep all; system, pinned and recent items survive even when over budget
+TEST(ctx_protected_items_survive) {
+    std::vector<ContextItem> items{
+        {Role::System, 10, false},     //0  protected (system)
+        {Role::Tool, 10, false},       //1
+        {Role::Assistant, 10, true},   //2  protected (pinned)
+        {Role::Tool, 10, false},       //3
+        {Role::User, 10, false},       //4  protected (recent)
+        {Role::Tool, 10, false}};      // 5  protected (recent)
+
+    ContextPlan all = select_context(items, 60, 2);//exactly fits, total 60
+    CHECK_EQ(all.keep,(std::vector<std::size_t>{0, 1, 2, 3, 4, 5}));
+    CHECK_EQ(all.total_tokens, std::size_t{60});
+    CHECK(!all.over_budget);
+
+    ContextPlan tight = select_context(items, 5, 2);//way too small, drop every unprotected item
+    CHECK_EQ(tight.keep, (std::vector<std::size_t>{0, 2, 4, 5}));//tools 1 and 3 gone, the rest is protected
+    CHECK_EQ(tight.total_tokens, std::size_t{40});
+    CHECK(tight.over_budget);//protected items alone are over 5
+
+    ContextPlan allRecent = select_context(items, 5, 100);//keep_recent > size, everything protected
+    CHECK_EQ(allRecent.keep.size(),std::size_t{6});
+    CHECK(allRecent.over_budget);
+
+    ContextPlan none = select_context(std::vector<ContextItem>{}, 10, 4);//empty conversation
+    CHECK(none.keep.empty());
+    CHECK_EQ(none.total_tokens, std::size_t{0});
+    CHECK(!none.over_budget);
+}
+
+// tools go first even when they are newer, then oldest of the next rank; stop as soon as it fits
+TEST(ctx_drop_order_tools_then_oldest) {
+    std::vector<ContextItem> items{
+        {Role::User, 10, false},       //0 rank 2, dropped last
+        {Role::Assistant,30, false},  //1 rank 1, oldest assistant, dropped 3rd
+        {Role::Assistant, 10, false},  //2 rank 1, dropped 4th if needed
+        {Role::Tool, 5, false},        //3 rank 0, oldest tool, dropped 1st
+        {Role::Tool,5, false},        //4 rank 0, dropped 2nd
+        {Role::User, 10, false}};      //5 recent (keep_recent= 1)
+    // total = 70
+
+    ContextPlan p1 = select_context(items, 65, 1);//one tool is enough
+    CHECK_EQ(p1.keep, (std::vector<std::size_t>{0, 1, 2, 4, 5}));
+    CHECK_EQ(p1.total_tokens, std::size_t{65});
+
+    ContextPlan p2= select_context(items, 40, 1);//both tools 60, then the OLDEST assistant 30
+    CHECK_EQ(p2.keep, (std::vector<std::size_t>{0, 2, 5}));//stopped as soon as it fit
+    CHECK_EQ(p2.total_tokens, std::size_t{30});
+    CHECK(!p2.over_budget);
+
+    ContextPlan p3 = select_context(items, 15, 1);//tools both assistants
+    CHECK_EQ(p3.keep, (std::vector<std::size_t>{5}));
+    CHECK_EQ(p3.total_tokens, std::size_t{10});
+    CHECK(!p3.over_budget);
+}
+
+
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }

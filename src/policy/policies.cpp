@@ -51,6 +51,7 @@ Decision ArgumentPatternPolicy::evaluate(const CommandRequest& req) {
             return Decision::deny("cmd contains forbidden pattern \""+p+"\"",name());
         }
     }
+    return Decision::allow("no forbidden pattern found", name());
 }
 
 ConfirmPolicy::ConfirmPolicy(const std::vector<std::string>& programs) {

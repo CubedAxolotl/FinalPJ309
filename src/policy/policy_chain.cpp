@@ -51,11 +51,12 @@ Decision PolicyChain::evaluate(const CommandRequest& req) {
             firstAsk = d;
             sawAsk = true;
         }
+    }
 
         if (sawAsk){
             return firstAsk;
         }
 
         return Decision::allow("every policy in the chain allowed it", name());
-    }
+    
 }
