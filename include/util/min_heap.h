@@ -37,13 +37,18 @@ public:
         // Clue: compare with less_(a, b), never a < b. Some element types
         // (e.g. the provided memory_store.cpp's Scored struct) have no
         // operator<, and a min-heap of std::greater must still work.
-        (void)value;
+        data_.push_back(std::move(value)); //append at the end
+
+        sift_up(data_.size() - 1);//maintain the heap rule.
     }
 
     // The smallest element. Throws std::out_of_range if empty. O(1).
     const T& top() const {
         // TODO
-        throw std::out_of_range("MinHeap::top not implemented");
+        if (data_.empty()){
+            throw std::out_of_range("MinHeap::top: empty heap");
+        }
+        return data_[0];//return root
     }
 
     // Removes and returns the smallest element. Throws std::out_of_range if
@@ -55,9 +60,24 @@ public:
         // element" to move: just take it and pop_back().
         // Clue: T result = std::move(data_[0]); then move the last element
         // into slot 0 (moving avoids copying big strings).
-        throw std::out_of_range("MinHeap::pop not implemented");
-    }
+        if (data_.empty()){
+            throw std::out_of_range("MinHeap::top: empty heap");
+        }
 
+        T result = std::move(data_[0]);
+
+        if (data_.size()==1){//only one element
+            data_.pop_back();
+            return result;
+        }
+
+        data_[0] = std::move(data_[data_.size()-1]);//move last to root
+
+        data_.pop_back();
+        sift_down(0);
+        return result;
+    }
+    //dude what is this sintax holy christ T-T ˇˇˇ
     std::size_t size() const noexcept { return data_.size(); }
     bool        empty() const noexcept { return data_.empty(); }
     void        clear() noexcept { data_.clear(); }
@@ -74,6 +94,46 @@ private:
 
     std::vector<T> data_;
     Less           less_;
+
+    void sift_up(std::size_t i) {//moves data_[i] up while it is smaller than its parent
+        while (i> 0) {//stop at the root
+            std::size_t parent =(i-1)/ 2;
+
+            if (less_(data_[i], data_[parent])) {//swaps if smaller than parent
+
+                std::swap(data_[i], data_[parent]);
+                i= parent;//keep going from the parent
+            }
+            else {//heap rule holds
+                return;
+            }
+        }
+    }
+
+        void sift_down(std::size_t i) {//moves data_[i] down while it is larger than a child
+        std::size_t n = data_.size();
+
+        while (true) {
+            std::size_t left = 2 * i + 1;
+            std::size_t right = 2 * i + 2;
+            std::size_t smallest = i;
+
+            if (left <n && less_(data_[left], data_[smallest])) {//left child exists and is smaller
+                smallest = left;
+            }
+            if (right <n && less_(data_[right], data_[smallest])) {//right child exists and is smaller
+                smallest = right;
+            }
+
+            if (smallest == i) {//no child is smaller or no childrem
+                return;
+            }
+
+            std::swap(data_[i], data_[smallest]);//swap with the smaller child
+            i = smallest;//keep going from the child's spot
+        }
+    }
+
 };
 
 // Returns the k LARGEST items of `items` (by `less`), largest first.
@@ -98,8 +158,32 @@ std::vector<T> top_k(const std::vector<T>& items, std::size_t k, Less less = Les
     //    heap.top() < item.  Read less(a, b) as "a is WORSE than b": the heap
     //    keeps the k best items with the worst of them on top.
     //  * std::reverse (from <algorithm>) flips a vector.
-    (void)items;
-    (void)k;
-    (void)less;
-    return {};
+    if (k == 0 || items.empty()) {//nothing to pick
+        return {};
+    }
+
+    MinHeap<T, Less> heap(less);
+  
+
+
+
+
+    for (std::size_t i= 0; i< items.size(); i++) {
+        if (heap.size() < k) {
+            heap.push(items[i]);
+        }
+        else if (less(heap.top(), items[i])) {
+            heap.pop();
+            heap.push(items[i]);
+        }
+        
+    }
+
+    std::vector<T> result;
+    while (!heap.empty()) {
+        result.push_back(heap.pop());
+    }
+    std::reverse(result.begin(), result.end());//flip so the largest is first
+
+    return result;
 }

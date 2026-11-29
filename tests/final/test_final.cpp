@@ -43,6 +43,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <random>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <functional>
 
 // =========================================================================
 // Memory — 4 examples
@@ -192,5 +197,182 @@ TEST(index_ranking_and_ties) {
 // =========================================================================
 // Your tests (at least 12 more). Spec §8 lists what they must cover.
 // =========================================================================
+// allow/deny for the allowlist, allow/deny for patterns, ask/allow for confirm
+TEST(pol_each_policy_allow_deny_ask) {
+    CommandRequest ls;
+    ls.program = "ls";
+    CommandRequest rm;
+    rm.program = "rm";
+    rm.args = {"-rf", "/"};
+    CommandRequest git;
+    git.program = "git";
+    git.args = {"status"};
 
+    AllowlistPolicy allow({"ls", "git"});
+    CHECK(allow.evaluate(ls).kind == Decision::Kind::Allow);
+    CHECK(allow.evaluate(rm).kind == Decision::Kind::Deny);
+    CHECK_EQ(allow.evaluate(rm).policy, std::string("allowlist"));
+
+    ArgumentPatternPolicy pat({"", ";", "rm -rf"});//empty patter
+    CHECK(pat.evaluate(ls).kind == Decision::Kind::Allow);
+    CHECK(pat.evaluate(rm).kind == Decision::Kind::Deny);//"rm -rf /" contains "rm -rf"
+    CommandRequest semi;
+    semi.program = "cat";
+    semi.args = {"a;", "rm", "b"};
+    CHECK(pat.evaluate(semi).kind == Decision::Kind::Deny);//contains ";"
+
+    ConfirmPolicy conf({"git"});
+    CHECK(conf.evaluate(git).kind == Decision::Kind::Ask);
+    CHECK(conf.evaluate(ls).kind == Decision::Kind::Allow);
+    CHECK(!conf.evaluate(git).reason.empty());// never empty
+}
+
+// a denied request is not recorded
+TEST(pol_rate_limit_zero_and_bounded_memory) {
+    ManualClock clock(0);
+    CommandRequest req;
+    req.program = "ls";
+
+    RateLimitPolicy none(0, 10.0, clock);
+    CHECK(none.evaluate(req).kind == Decision::Kind::Deny);
+    CHECK_EQ(none.tracked(), 0u);
+
+    RateLimitPolicy p(3, 5.0, clock);
+    for (int i = 0; i < 100; i++) {//one request every second for 100 seconds, bam bam
+        p.evaluate(req);
+        CHECK(p.tracked() <= 3u);//never stores more than max
+        clock.advance(1);
+    }
+    //after a gap longer than the window, every old timestamp is gone
+    clock.advance(10);
+    CHECK(p.evaluate(req).kind == Decision::Kind::Allow);
+    CHECK_EQ(p.tracked(), 1u);//everything older left the window
+}
+
+// empty chain denies; all-allow returns "chain"; nested Deny keeps the leaf's name
+TEST(pol_chain_empty_nested_and_all_allow) {
+    CommandRequest req;
+    req.program = "rm";
+
+    PolicyChain empty;
+    Decision d = empty.evaluate(req);
+    CHECK(d.kind == Decision::Kind::Deny);
+    CHECK_EQ(d.policy, std::string("chain"));
+
+    PolicyChain allOk;
+    REQUIRE(!allOk.add(nullptr));//null 
+    REQUIRE(allOk.add(std::make_unique<FixedPolicy>(Decision::Kind::Allow, "a")));
+    REQUIRE(allOk.add(std::make_unique<FixedPolicy>(Decision::Kind::Allow, "b")));
+    CHECK_EQ(allOk.size(), 2u);
+    d = allOk.evaluate(req);
+    CHECK(d.kind == Decision::Kind::Allow);
+    CHECK_EQ(d.policy, std::string("chain"));
+    CHECK(!d.reason.empty());
+
+    auto inner = std::make_unique<PolicyChain>();//nested chains
+    REQUIRE(inner->add(std::make_unique<AllowlistPolicy>(std::vector<std::string>{"ls"})));
+    auto after = std::make_unique<FixedPolicy>(Decision::Kind::Allow, "after");
+    FixedPolicy* after_ptr = after.get();
+
+    PolicyChain outer;
+    REQUIRE(outer.add(std::make_unique<FixedPolicy>(Decision::Kind::Ask, "ask")));
+    REQUIRE(outer.add(std::move(inner)));
+    REQUIRE(outer.add(std::move(after)));
+    d = outer.evaluate(req);
+    CHECK(d.kind == Decision::Kind::Deny);//Deny beats the earlier Ask
+    CHECK_EQ(d.policy, std::string("allowlist"));//the LEAF name, not "chain"
+    CHECK_EQ(after_ptr->calls, 0);
+}
+
+
+// empty heap throws,greater turns the same code into a max-heap clear works
+TEST(heap_empty_throws_and_max_heap) {
+    MinHeap<int> h;
+    CHECK_THROWS(h.top(), std::out_of_range);
+    CHECK_THROWS(h.pop(), std::out_of_range);
+
+    h.push(7);
+    CHECK_EQ(h.pop(), 7);
+    CHECK(h.empty());
+    CHECK_THROWS(h.pop(), std::out_of_range);//empty again
+
+    MinHeap<int, std::greater<int>> maxh;//same class, reversed comparator
+
+    for (int x : {2, 9, 2, 5, 9, 1}) {
+        maxh.push(x);
+    }
+
+    std::vector<int> got;
+    while (!maxh.empty()) {
+        got.push_back(maxh.pop());
+    }
+
+    
+    CHECK_EQ(got, (std::vector<int>{9, 9, 5, 2, 2, 1}));//largest first, duplicates kept
+
+    h.push(3);
+    h.push(1);
+    h.clear();
+
+    CHECK(h.empty());
+}
+
+// k = 0, empty input, k > n, the spec's example, and a lambda on a type with no operator<
+TEST(heap_top_k_edge_cases) {
+    std::vector<int> v = {5, 1, 9, 3, 7};
+    CHECK_EQ(top_k(v, 0), (std::vector<int>{}));
+    CHECK_EQ(top_k(std::vector<int>{}, 3), (std::vector<int>{}));
+    CHECK_EQ(top_k(v, 2), (std::vector<int>{9, 7}));//spec 4.1 example
+    CHECK_EQ(top_k(v, 5), (std::vector<int>{9, 7, 5, 3, 1}));//k = n
+    CHECK_EQ(top_k(v, 50), (std::vector<int>{9, 7, 5, 3, 1}));//k > n: everything, largest first
+
+    struct Item {//no operator
+        int score;
+        int id;
+    };
+
+    std::vector<Item> items = {{3, 0}, {8, 1}, {1, 2}, {6, 3}};
+
+    auto byScore = [](const Item& a, const Item& b) { 
+        return a.score < b.score; 
+    };
+
+    std::vector<Item> best = top_k(items, 2, byScore);
+    REQUIRE(best.size() == 2u);
+    CHECK_EQ(best[0].id, 1);//score 8
+    CHECK_EQ(best[1].id, 3);//score 6
+}
+
+// agrees with a full sort on random data; prints top_k vs std::sort on 100,000 numbers
+TEST(heap_top_k_matches_sort_and_timing) {
+    std::mt19937 rng(309);//fixed seed 
+    std::uniform_int_distribution<int> dist(0, 1000000);
+    std::vector<int> v;
+
+
+    for (int i= 0; i <100000; i++) {
+        v.push_back(dist(rng));
+    }
+
+    for (std::size_t k : {1u, 10u, 137u, 1000u}) {//several k, checked against a full sort
+        std::vector<int> sorted = v;
+        std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+        sorted.resize(k);
+        CHECK_EQ(top_k(v, k), sorted);
+    }
+
+    //timing: top_k with k = 10 vs std::sort of all 100,000
+    auto t0 = std::chrono::steady_clock::now();
+    std::vector<int> best = top_k(v, 10);
+    auto t1 = std::chrono::steady_clock::now();
+    std::vector<int> copy = v;
+    std::sort(copy.begin(), copy.end(), std::greater<int>());
+    auto t2 = std::chrono::steady_clock::now();
+
+    double heapMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    double sortMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+
+    std::printf("    [timing] n=100000: top_k(k=10) %.3f ms, std::sort %.3f ms\n", heapMs, sortMs);
+    CHECK_EQ(best[0], copy[0]);
+}
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }

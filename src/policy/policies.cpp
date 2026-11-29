@@ -64,6 +64,7 @@ Decision ConfirmPolicy::evaluate(const CommandRequest& req) {
     if (programs_.find(req.program)!= programs_.end()){
         return Decision::ask("'"+ req.program+"' needs your confirmation", name());
     }
+    return Decision::allow("'"+req.program+"needs no confirmation",name());
 }
 
 RateLimitPolicy::RateLimitPolicy(std::size_t max_commands, double window_seconds, const Clock& clock)
@@ -80,11 +81,24 @@ Decision RateLimitPolicy::evaluate(const CommandRequest& req) {
     //     behavior (UBSan says "misaligned address"): check empty() first.
     //  3. If the queue already holds max_ timestamps: Deny, and do NOT push.
     //  4. Otherwise push(now) and Allow. Only allowed requests are recorded.
-    (void)req;
-    (void)max_;
-    (void)window_;
-    (void)clock_;
-    return Decision::deny("not implemented", name());
+
+    (void)req; //tells compiler we aren't using req
+
+    double now = clock_.now_seconds();
+    //pop the time stamp
+    while (!times_.empty()&& now-times_.front()>= window_){
+        times_.pop();
+    }
+
+    std::string limit = "rate limit: "+std::to_string(max_)+" commands per"+ std::to_string(window_)+" s";
+
+    if (times_.size()>= max_){//deny request past max
+        return Decision::deny(limit,name());
+    }
+
+    times_.push(now);//push allowed requets
+
+    return Decision::allow(limit+"("+std::to_string(times_.size())+"used", name());
 }
 
 std::size_t RateLimitPolicy::tracked() const noexcept { return times_.size(); }
