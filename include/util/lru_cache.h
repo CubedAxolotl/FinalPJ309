@@ -54,8 +54,21 @@ public:
         // with map_.end(). Do NOT use map_[key] to look up: on a miss it
         // INSERTS the key (with a nullptr node), size() grows, and a later
         // put() crashes far away from the real bug.
-        (void)key;
-        return nullptr;
+        auto it = map_.find(key);
+
+        if (it==map_.end()){//miss
+            stats_.misses++;
+            return nullptr;
+        }
+
+        Node* n = it->second;//otherwise its s a hit.
+
+        unlink(n);
+
+        push_front(n);
+        stats_.hits++;
+
+        return &n->value;
     }
 
     // Key present: replaces its value and marks it most recently used (no
@@ -70,8 +83,33 @@ public:
         // heap-use-after-free (ASan may show it as a SEGV inside hashtable
         // code: look for the first stack frame in lru_cache.h).
         // Clue: create nodes with  new Node{key, std::move(value), nullptr, nullptr}.
-        (void)key;
-        (void)value;
+        if (capacity_ == 0) {//zero capacity
+            return;
+        }
+
+        auto it = map_find(key);
+
+        if (it != map_.end()){
+            Node* n = it->second;
+            n->value = std::move(value);
+
+            unlink(n);
+            push_front(n);
+            return;
+        }
+
+        if(map_size()==capacity_){ //if Full evict tail
+            Node* victim = tail_;
+            unlink(victim);
+            
+            map_.erase(victim->key); //read vitcim key before deleting
+            delete victim;
+            stats_.evictions++;
+        }
+
+        Node* n = new Node{key, std::move(value), nullptr, nullptr};
+        push_front(n);
+        map_[key] = n;
     }
 
     // True if the key is cached. Does NOT change recency or stats.
@@ -80,15 +118,27 @@ public:
         // Clue: this function is const, so map_[key] does not even compile
         // ("discards qualifiers"). Use map_.find(key) != map_.end() or
         // map_.count(key).
-        (void)key;
-        return false;
+        if (map_.find(key)==map_.end()) {
+            return false;
+        }
+        return true;
     }
 
     // Removes the key if present (not an eviction). Returns whether it was.
     bool erase(const Key& key) {
         // TODO
-        (void)key;
-        return false;
+        auto it =map_.find(key);
+
+        if (it== map_.end()){//key not cached
+            return false;
+        }
+
+        Node* n= it->second; 
+        unlink(n);
+        map_.erase(it);
+        delete n;
+
+        return true;
     }
 
     // Removes every entry. Stats are kept.
@@ -97,6 +147,18 @@ public:
         // Clue: save n->next in a local BEFORE  delete n;  a loop like
         //   for (Node* n = head_; n; n = n->next) delete n;
         // reads n->next from freed memory.
+
+        Node* current = head_;
+
+        while (current != nullptr) {
+            Node* nextNode = current->next;
+            delete current;
+            current = nextNode;
+        }
+
+        head_ = nullptr;
+        tail_ = nullptr;
+        map_.clear();
     }
 
     std::size_t size() const noexcept { return map_.size(); }
@@ -126,6 +188,38 @@ private:
     // a next, next->prev skips n, otherwise n was tail_ and tail_ moves to
     // n->prev. Unlinking the only node leaves head_ == tail_ == nullptr.
     // Spec Appendix B lists every pointer write.
+
+    void unlink(Node* n){
+        if (n->prev != nullptr){
+            n->prev->next = n->next;
+        } else {//n was the head
+            head_=n->next;
+
+        }
+
+        if (n->next != nullptr){
+            n->next->prev = n->prev;
+        }else {// n was the tail
+            tail_ = n->prev;
+        }
+
+        n->prev = nullptr//unlink n
+        n->next = nullptr;
+    }
+
+    void push_front(Node* n){
+        n->prev = nullptr;
+        n->next = head_;//move old head
+
+        if (head_ != nullptr){//list isnt empty
+            head_->prev = n;
+        }else {//list is empty
+            tail_ = n;
+        }
+
+        head_ = n;
+    }
+
 
     std::unordered_map<Key, Node*, Hash> map_;
     Node*       head_ = nullptr;
