@@ -87,7 +87,7 @@ public:
             return;
         }
 
-        auto it = map_find(key);
+        auto it = map_.find(key);
 
         if (it != map_.end()){
             Node* n = it->second;
@@ -98,7 +98,7 @@ public:
             return;
         }
 
-        if(map_size()==capacity_){ //if Full evict tail
+        if(map_.size()==capacity_){ //if Full evict tail
             Node* victim = tail_;
             unlink(victim);
             
@@ -203,7 +203,7 @@ private:
             tail_ = n->prev;
         }
 
-        n->prev = nullptr//unlink n
+        n->prev = nullptr;//unlink n
         n->next = nullptr;
     }
 

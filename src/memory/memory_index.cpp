@@ -101,7 +101,6 @@ bool MemoryIndex::insert(MemoryRecord rec) {
 
         }
 
-        cur = cur->right;
     }
 }
 

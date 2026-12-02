@@ -78,4 +78,14 @@ private:
     //            std::vector<std::string>& path, std::vector<std::string>* out,
     //            std::string* error) const;
     // (or write it as a free function in an anonymous namespace in the .cpp).
+    
+
+
+    //recutsive dfs  for order_for. 
+    //white: not visited
+    //red: in current branch path
+    //blue: already visited. 
+    bool dfs(const std::string& node, std::unordered_map<std::string, int>& color, std::vector<std::string>& path, std::vector<std::string>* out, std::string* error) const;
+    
+
 };

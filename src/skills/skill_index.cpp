@@ -54,7 +54,7 @@ const std::vector<std::size_t>* SkillIndex::postings(std::string_view word) cons
 
 std::size_t SkillIndex::word_count() const noexcept {
     // TODO
-    return 0;
+    return postings_.size();
 }
 
 std::vector<std::size_t> SkillIndex::search(std::string_view query, std::size_t k) const {
