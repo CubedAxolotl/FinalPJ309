@@ -83,4 +83,12 @@ private:
 
     Node*       root_ = nullptr;
     std::size_t count_ = 0;
+
+    static void destroy(Node* n);//free n and everything bellow it
+
+    static std::size_t height_of(const Node* n);//finds logest path from n down to a leaf
+
+    static void in_order(const Node* n, const std::function<void(const MemoryRecord&)>& fn);// in order n.
+
+    void replace_child(Node* parent, Node* oldChild, Node* newChild);//replace.
 };
