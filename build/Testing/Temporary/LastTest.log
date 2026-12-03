@@ -1,10 +1,10 @@
-Start testing: Dec 03 14:18 EST
+Start testing: Dec 03 14:21 EST
 ----------------------------------------------------------
 1/4 Testing: p2_regression
 1/4 Test: p2_regression
 Command: "/mnt/c/Users/emman/Desktop/ECE309/Final_starter/build/test_p2"
 Directory: /mnt/c/Users/emman/Desktop/ECE309/Final_starter/build
-"p2_regression" start time: Dec 03 14:18 EST
+"p2_regression" start time: Dec 03 14:21 EST
 Output:
 ----------------------------------------------------------
 [PASS] conv_empty
@@ -31,7 +31,7 @@ Output:
 Test time =   0.06 sec
 ----------------------------------------------------------
 Test Passed.
-"p2_regression" end time: Dec 03 14:18 EST
+"p2_regression" end time: Dec 03 14:21 EST
 "p2_regression" time elapsed: 00:00:00
 ----------------------------------------------------------
 
@@ -39,7 +39,7 @@ Test Passed.
 2/4 Test: p3_tool_loop
 Command: "/mnt/c/Users/emman/Desktop/ECE309/Final_starter/build/test_loop"
 Directory: /mnt/c/Users/emman/Desktop/ECE309/Final_starter/build
-"p3_tool_loop" start time: Dec 03 14:18 EST
+"p3_tool_loop" start time: Dec 03 14:21 EST
 Output:
 ----------------------------------------------------------
 [PASS] loop_model_tool_model_without_user_turn
@@ -56,10 +56,10 @@ Output:
   loop           9 /   9
   TOTAL          9 /   9
 <end of output>
-Test time =   0.13 sec
+Test time =   0.12 sec
 ----------------------------------------------------------
 Test Passed.
-"p3_tool_loop" end time: Dec 03 14:18 EST
+"p3_tool_loop" end time: Dec 03 14:21 EST
 "p3_tool_loop" time elapsed: 00:00:00
 ----------------------------------------------------------
 
@@ -67,7 +67,7 @@ Test Passed.
 3/4 Test: final
 Command: "/mnt/c/Users/emman/Desktop/ECE309/Final_starter/build/test_final"
 Directory: /mnt/c/Users/emman/Desktop/ECE309/Final_starter/build
-"final" start time: Dec 03 14:18 EST
+"final" start time: Dec 03 14:21 EST
 Output:
 ----------------------------------------------------------
 [PASS] heap_pops_in_order
@@ -83,14 +83,14 @@ Output:
 [PASS] pol_chain_empty_nested_and_all_allow
 [PASS] heap_empty_throws_and_max_heap
 [PASS] heap_top_k_edge_cases
-    [timing] n=100000: top_k(k=10) 8.664 ms, std::sort 101.529 ms
+    [timing] n=100000: top_k(k=10) 8.057 ms, std::sort 91.162 ms
 [PASS] heap_top_k_matches_sort_and_timing
 [PASS] ctx_protected_items_survive
 [PASS] ctx_drop_order_tools_then_oldest
 [PASS] index_postings_once_and_empty_cases
-    [timing]   100 docs: index 0.0176 ms/query, linear 1.8765 ms/query
-    [timing]  1000 docs: index 0.0730 ms/query, linear 16.8818 ms/query
-    [timing]  5000 docs: index 0.1549 ms/query, linear 72.3261 ms/query
+    [timing]   100 docs: index 0.0198 ms/query, linear 1.7786 ms/query
+    [timing]  1000 docs: index 0.0684 ms/query, linear 17.5439 ms/query
+    [timing]  5000 docs: index 0.2133 ms/query, linear 85.6359 ms/query
 [PASS] index_matches_linear_and_timing
 [PASS] lru_get_refreshes_put_updates_and_stats
 [PASS] lru_capacity_zero_and_one
@@ -112,18 +112,18 @@ Output:
   pol            5 /   5
   TOTAL         26 /  26
 <end of output>
-Test time =  10.53 sec
+Test time =  11.60 sec
 ----------------------------------------------------------
 Test Passed.
-"final" end time: Dec 03 14:18 EST
-"final" time elapsed: 00:00:10
+"final" end time: Dec 03 14:21 EST
+"final" time elapsed: 00:00:11
 ----------------------------------------------------------
 
 4/4 Testing: e2e
 4/4 Test: e2e
 Command: "/usr/bin/bash" "/mnt/c/Users/emman/Desktop/ECE309/Final_starter/tests/e2e/run_e2e.sh" "/mnt/c/Users/emman/Desktop/ECE309/Final_starter/build/miniharness"
 Directory: /mnt/c/Users/emman/Desktop/ECE309/Final_starter
-"e2e" start time: Dec 03 14:18 EST
+"e2e" start time: Dec 03 14:21 EST
 Output:
 ----------------------------------------------------------
 [PASS] e2e_context_demo
@@ -139,11 +139,11 @@ Output:
 [PASS] e2e_tools_list
 e2e: 11 / 11 passed
 <end of output>
-Test time =   1.86 sec
+Test time =   2.22 sec
 ----------------------------------------------------------
 Test Passed.
-"e2e" end time: Dec 03 14:18 EST
-"e2e" time elapsed: 00:00:01
+"e2e" end time: Dec 03 14:21 EST
+"e2e" time elapsed: 00:00:02
 ----------------------------------------------------------
 
-End testing: Dec 03 14:18 EST
+End testing: Dec 03 14:21 EST
