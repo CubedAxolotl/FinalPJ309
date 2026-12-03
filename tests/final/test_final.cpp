@@ -433,4 +433,401 @@ TEST(ctx_drop_order_tools_then_oldest) {
 }
 
 
+
+// Skill index
+
+// a repeated word posts its doc once, word_count, empty query, k = 0, unknown words
+TEST(index_postings_once_and_empty_cases) {
+    SkillIndex ix;
+    ix.add(0, "table table TABLE format");//"table" three times, doc 0 posted once
+    ix.add(1, "format numbers");
+
+    REQUIRE(ix.postings("table") != nullptr);
+    CHECK_EQ(*ix.postings("table"), (std::vector<std::size_t>{0}));
+    CHECK_EQ(*ix.postings("format"), (std::vector<std::size_t>{0, 1}));
+    CHECK(ix.postings("missing")== nullptr);
+    CHECK_EQ(ix.word_count(), std::size_t{3});//table, format,numbers
+
+    CHECK_EQ(ix.search("", 5),(std::vector<std::size_t>{}));//empty query
+    CHECK_EQ(ix.search("format", 0), (std::vector<std::size_t>{}));//k = 0
+    CHECK_EQ(ix.search("nothing here", 5), (std::vector<std::size_t>{}));//no words
+    CHECK_EQ(ix.search("format format", 5), (std::vector<std::size_t>{0, 1}));//repeated query word counts once, tie goes to smaller id
+}
+//helper func
+// makes a word out of letters only.
+static std::string test_word(int n) {
+    std::string w;
+    w += static_cast<char>('a' + (n /26) %26);
+    w += static_cast<char>('a'+ n %26);
+    return w;
+}
+
+// agrees with linear_search, prints average time per query for 100, 1,000, 5,000 documents
+TEST(index_matches_linear_and_timing) {
+    std::mt19937 rng(309);//fixed seed
+    std::uniform_int_distribution<int> pickWord(0, 599);//600 word vocabulary
+
+    for (int n : {100, 1000, 5000}) {
+        //n documents of 8 random words.
+        SkillIndex ix;
+        std::vector<std::string> docs;
+        for (int d= 0; d < n; d++) {
+            std::string text;
+            for (int w =0; w < 8; w++) {
+                text += test_word(pickWord(rng)) + " ";
+            }
+            docs.push_back(text);
+            ix.add(static_cast<std::size_t>(d), text);
+        }
+
+        std::vector<std::string> queries;//50 two word queries
+        for (int q = 0; q < 50; q++) {
+            queries.push_back(test_word(pickWord(rng)) + " " + test_word(pickWord(rng)));
+        }
+
+        for (std::size_t q = 0; q < queries.size(); q++) {//same answers as the provided baseline
+            CHECK_EQ(ix.search(queries[q], 5), linear_search(docs, queries[q], 5));
+        }
+
+        //timing (average milliseconds per query)
+        auto t0= std::chrono::steady_clock::now();
+        for (std::size_t q = 0; q < queries.size(); q++) {
+            ix.search(queries[q], 5);
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        for (std::size_t q = 0; q < queries.size(); q++) {
+            linear_search(docs, queries[q], 5);
+        }
+        auto t2 = std::chrono::steady_clock::now();
+
+        double indexMs = std::chrono::duration<double, std::milli>(t1 -t0).count() / queries.size();
+        double linearMs = std::chrono::duration<double, std::milli>(t2 -t1).count() / queries.size();
+        std::printf("    [timing] %5d docs: index %.4f ms/query, linear %.4f ms/query\n", n, indexMs, linearMs);
+    }
+}
+
+
+// lru cache
+
+
+// get refreshes recency, put on an existing key updates without evicting, hit/miss/eviction counts
+TEST(lru_get_refreshes_put_updates_and_stats) {
+    LruCache<std::string, int> c(3);
+    c.put("a", 1);
+    c.put("b", 2);
+    c.put("c", 3);
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<std::string>{"c", "b", "a"}));
+
+    REQUIRE(c.get("a") != nullptr);//hit: a moves from the tail to the front
+    CHECK_EQ(*c.get("a"), 1);//second hit
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<std::string>{"a", "c", "b"}));
+
+    c.put("c", 30);//existing key, new value, nothing evicted
+    CHECK_EQ(c.size(), std::size_t{3});
+    CHECK_EQ(*c.get("c"), 30);//third hit
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<std::string>{"c", "a", "b"}));
+    CHECK_EQ(c.stats().evictions, std::size_t{0});
+
+    CHECK(c.get("zzz")==nullptr);//miss, and it isn't inserted
+    CHECK_EQ(c.size(), std::size_t{3});
+
+    c.put("d", 4);//evicts the tail, b
+    CHECK(!c.contains("b"));
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<std::string>{"d", "c", "a"}));
+
+    CHECK(c.contains("a"));//contains does not change order or stats
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<std::string>{"d", "c", "a"}));
+
+    CHECK_EQ(c.stats().hits, std::size_t{3});
+    CHECK_EQ(c.stats().misses, std::size_t{1});
+    CHECK_EQ(c.stats().evictions, std::size_t{1});
+}
+
+// capacity 0 stores nothing, capacity 1 always holds the newest key
+TEST(lru_capacity_zero_and_one) {
+    LruCache<int, std::string> zero(0);//capacity zero
+    zero.put(1, "one");
+    CHECK_EQ(zero.size(), std::size_t{0});
+    CHECK(zero.get(1) == nullptr);
+    CHECK_EQ(zero.stats().misses, std::size_t{1});
+    CHECK_EQ(zero.stats().evictions, std::size_t{0});
+
+    LruCache<int, std::string> one(1);//cacapcity one
+
+    one.put(1, "one");
+    one.put(2, "two");//evicts 1
+
+    CHECK(!one.contains(1));
+    REQUIRE(one.get(2) != nullptr);
+    CHECK_EQ(*one.get(2), std::string("two"));
+
+    one.put(2, "TWO");//update, no eviction
+
+    CHECK_EQ(*one.get(2), std::string("TWO"));
+
+    one.put(3, "three");//evicts 2
+
+    CHECK_EQ(one.keys_mru_to_lru(), (std::vector<int>{3}));
+    CHECK_EQ(one.stats().evictions, std::size_t{2});
+}
+
+// erase the head, a middle node, the tail, then the only node, clear keeps the stats
+TEST(lru_erase_head_middle_tail_and_clear) {
+    LruCache<int, int> c(5);
+    for (int i=1; i<= 5; i++) {//fill
+        c.put(i, i * 10);
+    }
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{5, 4, 3, 2, 1}));
+
+    CHECK(c.erase(5));//head
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{4, 3, 2, 1}));
+    CHECK(c.erase(3));//middle
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{4, 2, 1}));
+    CHECK(c.erase(1));//tail
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{4, 2}));
+    CHECK(!c.erase(99));//Doesn't exist
+    CHECK_EQ(c.size(), std::size_t{2});
+
+    c.put(6, 60);//the list must still work at both ends after the erases
+
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{6, 4, 2}));
+    REQUIRE(c.get(2) != nullptr);//the tail moves to the front
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{2, 6, 4}));
+
+    CHECK(c.erase(2));
+    CHECK(c.erase(6));
+    CHECK(c.erase(4));//the only node left then head and tail both become null
+
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{}));
+
+    c.put(7, 70);//still usable after being emptied
+
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{7}));
+
+    std::size_t hitsBefore = c.stats().hits;
+
+    c.clear();
+
+    CHECK_EQ(c.size(), std::size_t{0});
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{}));
+    CHECK_EQ(c.stats().hits, hitsBefore);//clear keeps the stats
+    c.put(8, 80);
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{8}));
+}
+
+// memory index
+
+//  helper func: collects the ids in in-order order
+static std::vector<std::uint64_t> bst_ids(const MemoryIndex& t) {
+    std::vector<std::uint64_t> ids;
+    t.for_each_in_order([&](const MemoryRecord& r) { ids.push_back(r.id);});
+    return ids;
+}
+
+// duplicate insert rejected, find, in-order sorted, height of a tree drawn by hand
+TEST(bst_insert_find_duplicate_and_height) {
+    MemoryIndex t;
+
+    CHECK_EQ(t.height(), std::size_t{0});//empty
+
+    REQUIRE(t.insert(MemoryRecord{50, "fifty"}));
+
+    CHECK_EQ(t.height(), std::size_t{1});//single node
+
+    for (std::uint64_t id : {30, 70, 20, 40, 60, 80, 45}) {//build bst
+        REQUIRE(t.insert(MemoryRecord{id, "m" + std::to_string(id)}));
+    }
+
+    CHECK_EQ(t.height(), std::size_t{4});//50->30->40->45
+    CHECK_EQ(t.size(), std::size_t{8});
+
+    CHECK(!t.insert(MemoryRecord{40, "again"}));//if its a duplicated then its rejected
+    CHECK_EQ(t.size(), std::size_t{8});//nothing changed
+    REQUIRE(t.find(40) != nullptr);
+    CHECK_EQ(t.find(40)->text, std::string("m40"));//old text kept
+
+    CHECK(t.find(55) == nullptr);
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{20, 30, 40, 45, 50, 60, 70, 80}));
+}
+
+// leaf, one child, two children, the root, then empty the tree
+TEST(bst_remove_all_three_cases_and_root) {
+    MemoryIndex t;
+
+    for (std::uint64_t id : {50, 30, 70, 20, 40, 60, 80, 75, 90, 77}) {//fills the bst
+        REQUIRE(t.insert(MemoryRecord{id, "m" + std::to_string(id)}));
+    }
+
+    CHECK(t.remove(20));//leaf
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{30, 40, 50, 60, 70, 75, 77, 80, 90}));
+    CHECK(t.remove(30));//now has one child 40 then 50's left becomes 40
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{40, 50, 60, 70, 75, 77, 80, 90}));
+
+    CHECK(t.remove(70));//two children, the successor should be 75, which has a right child of 77
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{40, 50, 60, 75, 77, 80, 90}));
+    REQUIRE(t.find(77)!= nullptr);//77 was not lost
+    CHECK_EQ(t.find(75)->text, std::string("m75"));//the record moved with its id
+    CHECK(t.find(70) == nullptr);
+
+    CHECK(t.remove(50));//the root, with two children
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{40, 60, 75, 77, 80, 90}));
+    CHECK(!t.remove(50));//already removed
+    CHECK(!t.remove(999));//never inserted
+    CHECK_EQ(t.size(), std::size_t{6});
+
+    for (std::uint64_t id : {60, 40, 90, 77, 75, 80}) {//empty it
+        CHECK(t.remove(id));
+    }
+
+    CHECK_EQ(t.size(), std::size_t{0});
+    CHECK_EQ(t.height(), std::size_t{0});
+    CHECK(t.insert(MemoryRecord{1, "back"}));//still usable
+    CHECK_EQ(bst_ids(t), (std::vector<std::uint64_t>{1}));
+}
+
+// prints the height after inserting 1 through 1000 in order vs shuffled, 5000 sequential ids still work
+TEST(bst_sequential_vs_shuffled_height) {
+    MemoryIndex inOrder;
+
+    for(std::uint64_t id =1; id <= 1000; id++) {
+        inOrder.insert(MemoryRecord{id, "x"});
+    }
+
+    std::vector<std::uint64_t> ids;
+    for(std::uint64_t id = 1; id <= 1000; id++) {
+        ids.push_back(id);
+    }
+    std::mt19937 rng(309);
+    std::shuffle(ids.begin(), ids.end(), rng);
+    MemoryIndex shuffled;
+
+    for(std::size_t i =0; i < ids.size(); i++) {
+        shuffled.insert(MemoryRecord{ids[i], "x"});
+    }
+
+    std::printf("    [height] ids 1..1000 in order: %zu, shuffled: %zu\n", inOrder.height(), shuffled.height());
+    CHECK_EQ(inOrder.height(), std::size_t{1000});
+    CHECK(shuffled.height() < 50);//about 2-3 x log2(1000)
+    CHECK_EQ(bst_ids(shuffled), bst_ids(inOrder));//same records in the same in-order
+
+    for (std::size_t i = 0; i < ids.size(); i++) {//remove everything in random order
+        CHECK(shuffled.remove(ids[i]));
+    }
+    CHECK_EQ(shuffled.size(), std::size_t{0});
+
+    MemoryIndex big;//5,000 sequential ids
+    for(std::uint64_t id = 1; id <= 5000; id++) {
+        big.insert(MemoryRecord{id, "x"});
+    }
+    REQUIRE(big.find(5000) != nullptr);
+    CHECK_EQ(big.height(), std::size_t{5000});
+}
+
+// Dep Graph
+
+// a chain, a self-loop, a 3 node cycle, a cycle not through the root, a missing requirement, an unknown root
+TEST(graph_chain_cycles_and_missing_messages) {
+    std::vector<std::string> order;
+    std::string error;
+
+    DepGraph chain;//a > b > c
+
+    for (const char* n : {"a", "b", "c"}) {
+        chain.add_node(n);
+    }
+    chain.add_edge("a", "b");
+    chain.add_edge("b", "c");
+
+    REQUIRE(chain.order_from("a", &order, &error));
+    CHECK_EQ(order, (std::vector<std::string>{"c", "b", "a"}));//requirements first, root should be last
+
+    CHECK(!chain.add_node("a"));//already a node
+    CHECK(!chain.add_edge("a", "b"));//edge already exists
+    CHECK(!chain.add_edge("nope", "a"));//from must be a node
+    CHECK(!chain.order_from("zzz", &order, &error));
+    CHECK_EQ(error, std::string("unknown: zzz"));
+
+    DepGraph self;//a > a
+
+    self.add_node("a");
+    self.add_edge("a", "a");
+    CHECK(!self.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: a -> a"));
+
+    DepGraph three;//a > b > c > a
+
+    for (const char* n : {"a", "b", "c"}) {
+        three.add_node(n);
+    }
+    three.add_edge("a", "b");
+    three.add_edge("b", "c");
+    three.add_edge("c", "a");
+    CHECK(!three.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: a -> b -> c -> a"));
+
+    DepGraph inner;//a > b > c > b: the cycle does not go through the root
+
+    for (const char* n : {"a", "b", "c"}) {
+        inner.add_node(n);
+    }
+
+    inner.add_edge("a", "b");
+    inner.add_edge("b", "c");
+    inner.add_edge("c", "b");
+    CHECK(!inner.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: b -> c -> b"));//a is not part
+
+    DepGraph missing;//a > b > gone
+
+    missing.add_node("a");
+    missing.add_node("b");
+    missing.add_edge("a", "b");
+
+    REQUIRE(missing.add_edge("b", "gone"));//to does not have to exist yet
+    CHECK(!missing.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("missing: gone (required by b)"));
+    CHECK_EQ(missing.requirements("b"), (std::vector<std::string>{"gone"}));
+    CHECK(missing.requirements("nobody").empty());
+}
+
+// a bigger diamond loads each skill exactly once; dependents is nearest first, then by name
+TEST(graph_diamond_once_and_dependents_order) {
+    DepGraph g;
+
+    for(const char* n : {"app", "ui", "db", "log", "base"}) {
+        g.add_node(n);
+    }
+
+    g.add_edge("app", "ui");
+    g.add_edge("app", "db");
+    g.add_edge("ui", "log");
+    g.add_edge("db", "log");
+    g.add_edge("log", "base");
+
+    std::vector<std::string> order;
+    std::string error;
+
+    REQUIRE(g.order_from("app", &order, &error));//reaching log twice is not a cycle
+    CHECK_EQ(order, (std::vector<std::string>{"base", "log", "ui", "db", "app"}));//each exactly once
+
+    //dependents of base, log (distance 1), ui + db (distance 2, sorted by name), app (distance 3)
+    CHECK_EQ(g.dependents("base"), (std::vector<std::string>{"log", "db", "ui", "app"}));
+    CHECK(g.dependents("app").empty());//nothing requires app
+
+    //with a cycle (base > app) BFS must still stop, and never list base itself
+    g.add_edge("base", "app");
+    CHECK_EQ(g.dependents("base"), (std::vector<std::string>{"log", "db", "ui", "app"}));
+
+    //dependents of a skill that doesn't exist (a missing requirement) still works
+    DepGraph m;
+
+    m.add_node("release");
+    m.add_node("notes");
+    m.add_edge("release", "changelog");//changelog is not a node
+    m.add_edge("notes", "release");
+    
+    CHECK_EQ(m.dependents("changelog"), (std::vector<std::string>{"release", "notes"}));
+}
+
+
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }
